@@ -1,0 +1,77 @@
+name: Sunrise Preview 5 Cargo Vendor
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sunrise-preview5-vendor.yml'
+permissions:
+  contents: read
+jobs:
+  vendor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      SUNRISE_COMMIT: 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+      RUST_VERSION: 1.99.1
+      CARGO_NET_RETRY: '5'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: starling-client/starling
+          ref: 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+          persist-credentials: false
+          submodules: recursive
+          path: sunrise
+      - name: Verify revision and install Rust
+        working-directory: sunrise
+        run: |
+          test "$(git rev-parse HEAD)" = "$SUNRISE_COMMIT"
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustc +"$RUST_VERSION" -Vv
+          cargo +"$RUST_VERSION" -V
+      - name: Vendor all locked dependencies
+        working-directory: sunrise
+        run: |
+          sha256sum Cargo.lock > Cargo.lock.sha256
+          cargo +"$RUST_VERSION" vendor --locked --versioned-dirs vendor > vendor-config.toml
+          sha256sum -c Cargo.lock.sha256
+      - name: Validate offline with an empty Cargo cache
+        working-directory: sunrise
+        run: |
+          export CARGO_HOME="$(mktemp -d)"
+          export CARGO_NET_OFFLINE=true
+          cargo +"$RUST_VERSION" --config vendor-config.toml metadata --offline --locked --format-version 1 > /tmp/sunrise-vendor-metadata.json
+          python3 - <<'PY'
+          import pathlib, tomllib, json
+          root = pathlib.Path('vendor')
+          lock = tomllib.loads(pathlib.Path('Cargo.lock').read_text())
+          packages = [p for p in lock['package'] if p.get('source','').startswith('registry+')]
+          for p in packages:
+              d = root / (p['name'] + '-' + p['version'])
+              checksums = json.loads((d / '.cargo-checksum.json').read_text())
+              assert checksums['package'] == p['checksum'], str(d)
+          print(f'Validated {len(packages)} locked registry packages')
+          pathlib.Path('vendor-validation.txt').write_text(f'Locked registry packages: {len(packages)}\nOffline metadata: passed\n')
+          PY
+      - name: Pack and split for mobile upload
+        working-directory: sunrise
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/vendor-output"
+          out="$GITHUB_WORKSPACE/vendor-output"
+          printf '%s\n' "$SUNRISE_COMMIT" > SOURCE_COMMIT
+          rustc +"$RUST_VERSION" -Vv > RUST_VERSION.txt
+          tar -czf /tmp/sunrise-preview5-vendor.tar.gz vendor vendor-config.toml Cargo.lock Cargo.lock.sha256 SOURCE_COMMIT RUST_VERSION.txt vendor-validation.txt
+          cd "$out"
+          sha256sum /tmp/sunrise-preview5-vendor.tar.gz | sed 's|/tmp/||' > ARCHIVE.sha256
+          split -b 80M -d -a 3 /tmp/sunrise-preview5-vendor.tar.gz sunrise-preview5-vendor.tar.gz.part-
+          sha256sum sunrise-preview5-vendor.tar.gz.part-* > PARTS.sha256
+          printf '%s\n' 'Reassemble: cat sunrise-preview5-vendor.tar.gz.part-* > sunrise-preview5-vendor.tar.gz' 'Verify: sha256sum -c ARCHIVE.sha256' 'Extract at the matching source root; use cargo --config vendor-config.toml --offline.' > README.txt
+          ls -lh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sunrise-preview5-vendor
+          path: vendor-output/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
