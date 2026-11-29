@@ -41,7 +41,9 @@ jobs:
         run: |
           export CARGO_HOME="$(mktemp -d)"
           export CARGO_NET_OFFLINE=true
-          cargo +"$RUST_VERSION" --config vendor-config.toml metadata --offline --locked --format-version 1 > /tmp/sunrise-vendor-metadata.json
+          mkdir -p .cargo
+          cp vendor-config.toml .cargo/vendor-config.toml
+          cargo +"$RUST_VERSION" --config .cargo/vendor-config.toml metadata --offline --locked --format-version 1 > /tmp/sunrise-vendor-metadata.json
           python3 - <<'PY'
           import pathlib, tomllib, json
           root = pathlib.Path('vendor')
@@ -66,7 +68,7 @@ jobs:
           sha256sum /tmp/sunrise-preview5-vendor.tar.gz | sed 's|/tmp/||' > ARCHIVE.sha256
           split -b 80M -d -a 3 /tmp/sunrise-preview5-vendor.tar.gz sunrise-preview5-vendor.tar.gz.part-
           sha256sum sunrise-preview5-vendor.tar.gz.part-* > PARTS.sha256
-          printf '%s\n' 'Reassemble: cat sunrise-preview5-vendor.tar.gz.part-* > sunrise-preview5-vendor.tar.gz' 'Verify: sha256sum -c ARCHIVE.sha256' 'Extract at the matching source root; use cargo --config vendor-config.toml --offline.' > README.txt
+          printf '%s\n' 'Reassemble: cat sunrise-preview5-vendor.tar.gz.part-* > sunrise-preview5-vendor.tar.gz' 'Verify: sha256sum -c ARCHIVE.sha256' 'Extract at the matching source root; copy vendor-config.toml to .cargo/vendor-config.toml and use cargo --config .cargo/vendor-config.toml --offline.' > README.txt
           ls -lh
       - uses: actions/upload-artifact@v4
         with:
