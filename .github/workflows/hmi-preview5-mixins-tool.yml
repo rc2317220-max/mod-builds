@@ -1,0 +1,49 @@
+name: HMI pinned mixin tool export
+on:
+  push:
+    branches: [tooling/hmi-preview5-lua-vendor]
+    paths: [.github/workflows/hmi-preview5-mixins-tool.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: starling-client/starling
+          ref: 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+          persist-credentials: false
+          path: sunrise
+      - uses: actions/checkout@v4
+        with:
+          repository: horizon-rust/horizon-mixins
+          ref: e59da9094f0c2fdda6c627fe9eff22dec6a906f0
+          persist-credentials: false
+          path: mixins
+      - name: Verify pinned patch, compile and test tool
+        shell: bash
+        run: |
+          set -euxo pipefail
+          test "$(git -C sunrise rev-parse HEAD)" = 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+          test "$(git -C mixins rev-parse HEAD)" = e59da9094f0c2fdda6c627fe9eff22dec6a906f0
+          echo "c4a46bf9564e024727ff7c1661bdab68336971aa00e663e2c0ad54431dbd92d7  sunrise/tools/mixins/narrow-reference-rule.patch" | sha256sum -c -
+          git -C mixins apply --check "$PWD/sunrise/tools/mixins/narrow-reference-rule.patch"
+          git -C mixins apply "$PWD/sunrise/tools/mixins/narrow-reference-rule.patch"
+          rustup toolchain install 1.99.1 --profile minimal
+          cd mixins
+          cargo +1.99.1 test --locked -p horizon-mixins-cli
+          cargo +1.99.1 build --release --locked -p horizon-mixins-cli
+          mkdir -p /tmp/hmi-tool-export
+          cp target/release/horizon-mixins /tmp/hmi-tool-export/
+          cd /tmp/hmi-tool-export
+          ./horizon-mixins --help > help.txt
+          printf '%s\n' 'rev = e59da9094f0c2fdda6c627fe9eff22dec6a906f0' 'patch = c4a46bf9564e024727ff7c1661bdab68336971aa00e663e2c0ad54431dbd92d7' 'target = x86_64-unknown-linux-gnu' > identity.txt
+          sha256sum horizon-mixins > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hmi-preview5-pinned-mixins-tool
+          path: /tmp/hmi-tool-export/
+          if-no-files-found: error
