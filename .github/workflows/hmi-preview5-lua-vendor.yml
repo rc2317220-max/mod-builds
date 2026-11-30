@@ -1,0 +1,44 @@
+name: HMI Preview 5 Lua vendor supplement
+on:
+  push:
+    branches: [tooling/hmi-preview5-lua-vendor]
+    paths: [.github/workflows/hmi-preview5-lua-vendor.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vendor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Resolve and verify HMI Lua dependencies
+        shell: bash
+        run: |
+          set -euxo pipefail
+          rustup toolchain install 1.99.1 --profile minimal
+          mkdir -p /tmp/hmi-lua/src
+          cd /tmp/hmi-lua
+          cat > Cargo.toml <<'EOF'
+          [package]
+          name = "hmi-lua-vendor-probe"
+          version = "0.1.0"
+          edition = "2024"
+          [dependencies]
+          mlua = { version = "=0.10.5", features = ["lua52", "vendored", "send"] }
+          EOF
+          printf '%s\n' 'fn main() { let lua = mlua::Lua::new(); assert_eq!(lua.load("return 6*7").eval::<i32>().unwrap(), 42); }' > src/main.rs
+          cargo +1.99.1 generate-lockfile
+          cargo +1.99.1 vendor --locked vendor > vendor-config.toml
+          mkdir -p .cargo
+          cp vendor-config.toml .cargo/config.toml
+          CARGO_HOME="$(mktemp -d)" cargo +1.99.1 run --offline --locked
+          tar -czf /tmp/hmi-lua-vendor.tar.gz Cargo.toml Cargo.lock vendor vendor-config.toml
+          cd /tmp
+          sha256sum hmi-lua-vendor.tar.gz > hmi-lua-vendor.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hmi-preview5-lua-vendor
+          path: |
+            /tmp/hmi-lua-vendor.tar.gz
+            /tmp/hmi-lua-vendor.sha256
+          if-no-files-found: error
