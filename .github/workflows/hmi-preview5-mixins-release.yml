@@ -1,0 +1,40 @@
+name: HMI official Sunrise mixin applicator
+on:
+  push:
+    branches: [tooling/hmi-preview5-lua-vendor]
+    paths: [.github/workflows/hmi-preview5-mixins-release.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download exact official release and check identity
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd /tmp
+          mkdir -p hmi-mixins-release
+          cd hmi-mixins-release
+          base=https://github.com/sunrise-org/sunrise/releases/download/mixins-tool-e59da9094f0c-c4a46bf9564e
+          name=horizon-mixins-x86_64-unknown-linux-gnu.tar.gz
+          curl -fL --retry 3 "$base/$name" -o "$name"
+          curl -fL --retry 3 "$base/SHA256SUMS" -o SHA256SUMS
+          grep -F "$name" SHA256SUMS | sha256sum -c -
+          mkdir unpacked
+          tar -xzf "$name" -C unpacked
+          test "$(find unpacked -name identity.txt | wc -l)" = 1
+          identity="$(find unpacked -name identity.txt)"
+          grep -Fx 'rev = e59da9094f0c2fdda6c627fe9eff22dec6a906f0' "$identity"
+          grep -Fx 'patch = c4a46bf9564e024727ff7c1661bdab68336971aa00e663e2c0ad54431dbd92d7' "$identity"
+          grep -Fx 'target = x86_64-unknown-linux-gnu' "$identity"
+          tool="$(find unpacked -type f -name horizon-mixins)"
+          test -x "$tool"
+          "$tool" --help > help.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hmi-official-mixins-release
+          path: /tmp/hmi-mixins-release/
+          if-no-files-found: error
