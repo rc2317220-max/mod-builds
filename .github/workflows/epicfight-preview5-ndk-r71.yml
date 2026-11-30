@@ -1,0 +1,73 @@
+name: Epic Fight Preview 5 NDK recovery
+on:
+  push:
+    branches: [epicfight-preview5-arm64-r71]
+    paths: ['.github/workflows/epicfight-preview5-ndk-r71.yml']
+permissions:
+  contents: read
+jobs:
+  ndk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - name: Install NDK pinned by Preview 5 Hotfix
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Pack unmodified toolchain files needed by the ARM64 ABI
+        run: |
+          set -euo pipefail
+          src="$ANDROID_NDK_HOME"
+          grep -F "$NDK_VERSION" "$src/source.properties"
+          out="$RUNNER_TEMP/ndk-parts"
+          mkdir -p "$out"
+          # Preserve symlinks, all compiler binaries and headers; omit only sysroot libraries of other targets.
+          tar -C "$src" --exclude='toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi' --exclude='toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/i686-linux-android' --exclude='toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/x86_64-linux-android' -czf "$RUNNER_TEMP/ndk-arm64.tar.gz" source.properties meta toolchains/llvm/prebuilt/linux-x86_64
+          cd "$out"
+          sha256sum "$RUNNER_TEMP/ndk-arm64.tar.gz" | sed "s|$RUNNER_TEMP/||" > ARCHIVE.sha256
+          split -b 80M -d -a 3 "$RUNNER_TEMP/ndk-arm64.tar.gz" ndk.part-
+          sha256sum ndk.part-* > PARTS.sha256
+          ls -lh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-manifest
+          path: ${{ runner.temp }}/ndk-parts/*.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-000
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-000
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-001
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-001
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-002
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-002
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-003
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-003
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-004
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-004
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-005
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-005
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-006
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-006
+          if-no-files-found: ignore
