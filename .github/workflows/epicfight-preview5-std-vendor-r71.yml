@@ -1,0 +1,37 @@
+name: Epic Fight Android std vendor
+on:
+  push:
+    branches: [epicfight-preview5-arm64-r71]
+    paths: ['.github/workflows/epicfight-preview5-std-vendor-r71.yml']
+permissions:
+  contents: read
+jobs:
+  vendor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install exact Rust source
+        run: rustup toolchain install 1.99.1 --profile minimal --component rust-src
+      - name: Vendor locked registry packages of the standard library
+        run: |
+          set -euo pipefail
+          root=$(rustc +1.99.1 --print sysroot)/lib/rustlib/src/rust/library
+          out="$RUNNER_TEMP/std-vendor"
+          mkdir -p "$out"
+          cd "$root"
+          sha256sum Cargo.lock > "$out/Cargo.lock.sha256"
+          cargo +1.99.1 vendor --locked --versioned-dirs "$out/vendor" > "$out/vendor-config.toml"
+          sha256sum -c "$out/Cargo.lock.sha256"
+          cp Cargo.lock "$out/"
+          cd "$out"
+          tar -czf "$RUNNER_TEMP/std-vendor.tar.gz" vendor Cargo.lock Cargo.lock.sha256 vendor-config.toml
+          cd "$RUNNER_TEMP"
+          sha256sum std-vendor.tar.gz > std-vendor.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-std-vendor
+          path: |
+            ${{ runner.temp }}/std-vendor.tar.gz
+            ${{ runner.temp }}/std-vendor.sha256
+          if-no-files-found: error
+          retention-days: 7
