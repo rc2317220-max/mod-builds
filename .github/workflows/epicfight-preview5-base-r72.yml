@@ -1,0 +1,65 @@
+name: Epic Fight R72 - official ARM64 base and APK parity
+on:
+  push:
+    branches: [epicfight-preview5-arm64-r71]
+    paths: ['.github/workflows/epicfight-preview5-base-r72.yml']
+permissions:
+  contents: read
+concurrency:
+  group: epicfight-r72-base-arm64
+  cancel-in-progress: false
+jobs:
+  base:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      BUILD: 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+      ABI: arm64-v8a
+      PROFILE: fast
+      APK: https://github.com/starling-client/starling/releases/download/preview-2026.11.28.2/starling-preview-arm64-v8a.apk
+      APK_SHA256: e33d1b3e07b1ad537eb6f18a97d15081aafbd8f333a5787da9158ebdc3a27b73
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: starling-client/mod-builds
+          ref: 82162f41a00333838fb335ca975e0635823fedc0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate exact release APK and tooling revision
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 82162f41a00333838fb335ca975e0635823fedc0
+          curl -fsSL --retry 5 "$APK" -o "$RUNNER_TEMP/official-r72.apk"
+          echo "$APK_SHA256  $RUNNER_TEMP/official-r72.apk" | sha256sum -c -
+          rm "$RUNNER_TEMP/official-r72.apk"
+          free -h
+          df -h
+      - name: The Android tools
+        run: |
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$HOME/android" --install "ndk;28.2.13676358" "build-tools;35.0.0" "platforms;android-36" | tail -3
+      - name: Make room
+        run: bash scripts/room.sh clean
+      - name: Official game base and byte-for-byte APK parity
+        run: bash scripts/store_base.sh
+      - name: Record parity evidence
+        run: |
+          mkdir -p "$RUNNER_TEMP/r72-evidence"
+          git -C "$HOME/store/source" rev-parse HEAD > "$RUNNER_TEMP/r72-evidence/engine-commit.txt"
+          (cd "$HOME/store/shipped" && sha256sum ./*.so) > "$RUNNER_TEMP/r72-evidence/game-libraries.sha256"
+          echo "$APK_SHA256" > "$RUNNER_TEMP/r72-evidence/official-apk.sha256"
+          echo 'Official store_base.sh completed including comparison with APK; no Epic Fight mod compiled in this job.' > "$RUNNER_TEMP/r72-evidence/scope.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r72-game-base-parity
+          path: ${{ runner.temp }}/r72-evidence/
+          if-no-files-found: error
+      - uses: actions/cache/save@v4
+        with:
+          key: store2-819c05ad2e1cce11b2aadedd7e29c3d68b178b86-arm64-v8a-fast
+          path: |
+            ~/.rustup
+            ~/android
+            ~/store/source
+            ~/store/cargo
