@@ -1,0 +1,51 @@
+name: HMI exact Preview 5 Android function index
+on:
+  push:
+    branches: [tooling/hmi-preview5-lua-vendor]
+    paths: [.github/workflows/hmi-preview5-function-index.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  index:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: starling-client/starling
+          ref: 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+          persist-credentials: false
+          submodules: recursive
+          path: sunrise
+      - name: Generate official ARM64 staging index
+        working-directory: sunrise
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup override set 1.99.1
+          python3 tools/prebuilt_game.py stage "$RUNNER_TEMP/staging" --widen | tee "$RUNNER_TEMP/staging.log"
+          staged="$(tail -1 "$RUNNER_TEMP/staging.log")"
+          test -f "$staged/functions.json"
+          mkdir -p "$RUNNER_TEMP/index-export"
+          cp "$staged"/{functions,internals,loops}.json "$RUNNER_TEMP/index-export/"
+          cp "$RUNNER_TEMP/staging.log" "$RUNNER_TEMP/index-export/"
+          python3 - "$RUNNER_TEMP/index-export" <<'PY'
+          import json,pathlib,sys
+          root=pathlib.Path(sys.argv[1])
+          for name in ('functions','internals','loops'):
+              d=json.loads((root/(name+'.json')).read_text())
+              assert d['build']['commit']=='819c05ad2e1cce11b2aadedd7e29c3d68b178b86', (name,d['build'])
+          d=json.loads((root/'functions.json').read_text())
+          key=next(k for k in d['functions'] if k.endswith('::native_render_hand') and 'native_hooks' in k)
+          print(key, d['functions'][key])
+          (root/'native-render-hand.json').write_text(json.dumps({key:d['functions'][key]},indent=2))
+          PY
+          cd "$RUNNER_TEMP/index-export"
+          sha256sum *.json > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hmi-exact-preview5-function-index
+          path: ${{ runner.temp }}/index-export/
+          if-no-files-found: error
