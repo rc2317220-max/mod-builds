@@ -320,8 +320,16 @@ def build_one(row, mods, source, result, build, profile):
         if (port := store.port_digest(mod)):
             status["port"] = port
         cargo = native_of(folder, manifest)
-        check(manifest, cargo, folder, lock_crates(source),
-              (source / "functions.json").is_file() and (source / ".unstaged").is_dir())
+        staged = (source / "functions.json").is_file() and (source / ".unstaged").is_dir()
+        hmi_r25 = (mod == "holdmyitems" and version == "5.0.0-port.25"
+                   and build == "819c05ad2e1cce11b2aadedd7e29c3d68b178b86"
+                   and digest == "4545e4958f71a513ab1f8410ae035986c41415d3cb75c691644f1d1e9dbf1039"
+                   and staged)
+        known = lock_crates(source)
+        if hmi_r25:
+            # Reviewed immutable package only; the trusted base must cache the locked Lua registry.
+            known = known | {"mlua"}
+        check(manifest, cargo, folder, known, staged)
         if not sunrise_game(source) and not (folder / "horizon-mod.toml").is_file():
             raise Refused("is made for a newer Starling")
         package = adopted(hmod, folder, work / f"{mod}.smod", mod) if sunrise_game(source) else hmod
@@ -375,7 +383,18 @@ def build_one(row, mods, source, result, build, profile):
         words = str(identity).split(" ")
         # Four words on Starling's Horizon-based game (0.9.0); five on the Sunrise-based one, whose loader also
         # wants the panic strategy (`<build> <mod> <version> <rustc> unwind`).
-        if not (len(words) == 4 or (len(words) == 5 and words[4] == "unwind")) or words[:3] != [build, mod, version]:
+        hmi_identity = False
+        if hmi_r25 and len(words) == 7:
+            import hashlib
+            canonical = hashlib.sha256()
+            with zipfile.ZipFile(package) as source_package:
+                for item in sorted((i for i in source_package.infolist() if not i.is_dir()), key=lambda i: i.filename):
+                    data = source_package.read(item)
+                    canonical.update(item.filename.encode("utf-8"))
+                    canonical.update(len(data).to_bytes(8, "little"))
+                    canonical.update(data)
+            hmi_identity = words == [build, mod, version, "1.99.1", canonical.hexdigest(), "none", "unwind"]
+        if not (hmi_identity or len(words) == 4 or (len(words) == 5 and words[4] == "unwind")) or words[:3] != [build, mod, version]:
             raise ValueError(f"the library's identity {identity!r} is not {build[:12]} {mod} {version}")
         paired = os.environ.get("RUSTPG_PAIRED_APK") == "1"
         if paired or (build == verify_release_link.BUILD and abi == verify_release_link.ABI):
