@@ -30,6 +30,7 @@ jobs:
           sha256sum "$RUNNER_TEMP/ndk-arm64.tar.gz" | sed "s|$RUNNER_TEMP/||" > ARCHIVE.sha256
           split -b 80M -d -a 3 "$RUNNER_TEMP/ndk-arm64.tar.gz" ndk.part-
           sha256sum ndk.part-* > PARTS.sha256
+          test "$(find . -name 'ndk.part-*' | wc -l)" -le 12
           ls -lh
       - uses: actions/upload-artifact@v4
         with:
@@ -70,4 +71,29 @@ jobs:
         with:
           name: epicfight-ndk-arm64-part-006
           path: ${{ runner.temp }}/ndk-parts/ndk.part-006
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-007
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-007
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-008
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-008
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-009
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-009
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-010
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-010
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-ndk-arm64-part-011
+          path: ${{ runner.temp }}/ndk-parts/ndk.part-011
           if-no-files-found: ignore
