@@ -20,7 +20,7 @@ jobs:
           mkdir -p "$out"
           cd "$root"
           sha256sum Cargo.lock > "$out/Cargo.lock.sha256"
-          cargo +1.99.1 vendor --locked --versioned-dirs "$out/vendor" > "$out/vendor-config.toml"
+          RUSTC_BOOTSTRAP=1 cargo +1.99.1 vendor --locked --versioned-dirs "$out/vendor" > "$out/vendor-config.toml"
           sha256sum -c "$out/Cargo.lock.sha256"
           cp Cargo.lock "$out/"
           cd "$out"
