@@ -1,0 +1,32 @@
+name: Epic Fight R69 pinned native tools
+on:
+  workflow_dispatch:
+  push:
+    branches: [epicfight-r69-native-tools]
+    paths: [.github/workflows/epicfight-r69-native-tools.yml]
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download and verify official pinned tool
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p pinned
+          cd pinned
+          base=https://github.com/sunrise-org/sunrise/releases/download/mixins-tool-e59da9094f0c-c4a46bf9564e
+          file=horizon-mixins-x86_64-unknown-linux-gnu.tar.gz
+          curl --fail --location --retry 3 --output SHA256SUMS "$base/SHA256SUMS"
+          curl --fail --location --retry 3 --output "$file" "$base/$file"
+          grep -E " [*]?$file$" SHA256SUMS > SHA256SUMS.linux
+          sha256sum -c SHA256SUMS.linux
+          tar -tzf "$file"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epicfight-r69-pinned-mixins
+          path: pinned/
+          if-no-files-found: error
+          retention-days: 7
