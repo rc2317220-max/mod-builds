@@ -1,0 +1,75 @@
+name: Epic Fight Preview 5 ARM64 toolchain recovery
+on:
+  push:
+    branches: [epicfight-preview5-arm64-r71]
+    paths: ['.github/workflows/epicfight-preview5-arm64-r71.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SUNRISE_COMMIT: 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+      RUST_VERSION: 1.99.1
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: starling-client/starling
+          ref: 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+          persist-credentials: false
+          path: sunrise
+      - name: Install pinned official build requirements
+        working-directory: sunrise
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SUNRISE_COMMIT"
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rust-src --target aarch64-linux-android
+          rustup default "$RUST_VERSION"
+          cargo install cargo-ndk --version 3.5.4 --locked
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      - name: Verify compiler, NDK and official ARM64 linker smoke
+        working-directory: sunrise
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ef-evidence"
+          rustc -Vv | tee "$RUNNER_TEMP/ef-evidence/rustc.txt"
+          cargo ndk --version | tee "$RUNNER_TEMP/ef-evidence/cargo-ndk.txt"
+          grep -F "$NDK_VERSION" "$ANDROID_NDK_HOME/source.properties"
+          cd tools/android_dylib_toy
+          builtins=$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/*/lib/linux/libclang_rt.builtins-aarch64-android.a | tail -1)
+          export RUSTC_BOOTSTRAP=1
+          export RUSTFLAGS="-C prefer-dynamic -Z has-thread-local=yes -C link-arg=$builtins"
+          cargo ndk -t arm64-v8a --platform 26 build --release -Zbuild-std=std,panic_unwind 2>&1 | tee "$RUNNER_TEMP/ef-evidence/smoke.log"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h -d target/aarch64-linux-android/release/toyhost | tee "$RUNNER_TEMP/ef-evidence/elf.txt"
+          grep -q AArch64 "$RUNNER_TEMP/ef-evidence/elf.txt"
+      - name: Archive exact Rust components for offline recovery
+        if: always()
+        run: |
+          set -euo pipefail
+          sysroot=$(rustc +"$RUST_VERSION" --print sysroot)
+          out="$RUNNER_TEMP/ef-toolchain"
+          mkdir -p "$out"
+          test -d "$sysroot/lib/rustlib/src/rust/library"
+          test -d "$sysroot/lib/rustlib/aarch64-linux-android/lib"
+          tar -C "$sysroot" -czf "$out/rust-android-components.tar.gz" lib/rustlib/src lib/rustlib/aarch64-linux-android
+          cp "$HOME/.cargo/bin/cargo-ndk" "$out/"
+          rustc +"$RUST_VERSION" -Vv > "$out/rustc.txt"
+          cd "$out"
+          sha256sum rust-android-components.tar.gz cargo-ndk rustc.txt > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: epicfight-preview5-rust-android
+          path: ${{ runner.temp }}/ef-toolchain/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: epicfight-preview5-toolchain-evidence
+          path: ${{ runner.temp }}/ef-evidence/
+          if-no-files-found: warn
