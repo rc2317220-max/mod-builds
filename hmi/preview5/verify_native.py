@@ -46,15 +46,26 @@ assert r["file"]=="libholdmyitems.so"
 assert sha(library)==r["sha256"]
 identity=r["identity"].split()
 assert len(identity)==7 and identity[:4]==["819c05ad2e1cce11b2aadedd7e29c3d68b178b86","holdmyitems","5.0.0-port.43","1.99.1"] and identity[5:]==["none","unwind"],identity
-digest=hashlib.sha256()
-root=out/"sunrise-native-mods/holdmyitems"
-for f in sorted(root.rglob("*")):
-    if f.is_file():
-        data=f.read_bytes()
-        digest.update(f.relative_to(root).as_posix().encode("utf8"))
+# Match package_digest in the pinned official SDK: sort by archive entry NAME,
+# not by pathlib.Path (which compares path components). Verify the extracted
+# package against the original archive as well, including all names and bytes.
+source_package = Path(__file__).resolve().with_name("HMI-R43.smod")
+root = out/"sunrise-native-mods/holdmyitems"
+digest = hashlib.sha256()
+with zipfile.ZipFile(source_package) as z:
+    entries = sorted((i.filename, z.read(i)) for i in z.infolist() if not i.is_dir())
+    names = [name for name, _ in entries]
+    assert len(names) == len(set(names)), "duplicate archive paths"
+    actual = sorted(f.relative_to(root).as_posix() for f in root.rglob("*") if f.is_file())
+    assert actual == names, "extracted package paths differ from input"
+    for name, data in entries:
+        assert (root/name).read_bytes() == data, f"source bytes differ: {name}"
+        digest.update(name.encode("utf8"))
         digest.update(len(data).to_bytes(8,"little"))
         digest.update(data)
-assert digest.hexdigest()==identity[4], "source identity mismatch"
+assert digest.hexdigest() == identity[4], (digest.hexdigest(), identity[4])
+assert digest.hexdigest() == "97f59cf064f784583a46b6abc57a332a2e7dbb8a4bd722ca8e9083687db7432f", "unexpected R43 source digest"
+print("Source package identity and all extracted files verified.", flush=True)
 assert "AArch64" in run("-h",library)
 data={"apk_sha256":sha(apk),"library_sha256":sha(library),"identity":identity,"machine":"AArch64","needed":needed(library),"unresolved":[],"unavailable_libraries":[],"static_only":True}
 with tempfile.TemporaryDirectory() as td:

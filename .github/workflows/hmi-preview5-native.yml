@@ -97,6 +97,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/hmi/preview5/build_native.py" "$PWD" "$GITHUB_WORKSPACE/hmi/preview5/HMI-R43.smod" "$GITHUB_WORKSPACE/native-libs" "$GITHUB_WORKSPACE/evidence" 2>&1 | tee "$GITHUB_WORKSPACE/evidence/build.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hmi-r43-arm64-built-unverified
+          path: native-libs/
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify the ELF and official APK import closure
         shell: bash
         run: |
