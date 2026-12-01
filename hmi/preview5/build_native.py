@@ -39,7 +39,7 @@ def stage_mixins(mixins, folder, template, commit, release, abi, built):
     print("SDK staging complete:", built, flush=True)
 
 def check_then_build(profile, ndk, sdkdir, abi, packages, **kwargs):
-    assert profile == "quick" and abi == "arm64-v8a"
+    assert profile == "fast" and abi == "arm64-v8a"
     assert set(packages) == {"sunrise-android", "smod-holdmyitems-library"}, packages
     ok, log = original_build(profile, ndk, sdkdir, abi, packages, messages=True, check=True)
     (evidence / "integrated-cargo-check.log").write_text(log)
@@ -51,7 +51,7 @@ def check_then_build(profile, ndk, sdkdir, abi, packages, **kwargs):
 
 sdk.stage_mixins = stage_mixins
 sdk.build_apk.build_library = check_then_build
-sdk.mods(out, [package], "quick", "arm64-v8a", check=False)
+sdk.mods(out, [package], "fast", "arm64-v8a", check=False)
 assert (out / "libholdmyitems.so").is_file()
 assert (out / "native-mods.json").is_file()
 print("Official SDK native build completed.", flush=True)

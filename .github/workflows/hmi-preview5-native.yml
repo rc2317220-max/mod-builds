@@ -10,14 +10,14 @@ permissions:
   contents: read
 concurrency:
   group: hmi-preview5-native
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   native:
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 240
     env:
       SUNRISE_GAME_BUILD_ID: 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
-      CARGO_BUILD_JOBS: '2'
+      CARGO_BUILD_JOBS: '1'
       CARGO_INCREMENTAL: '0'
       HMI_SHA: 94f96112edec4695d0e6dca2258feb0f36eb13e5360bcfe5c1a3b1258c407c0d
       APK_SHA: e33d1b3e07b1ad537eb6f18a97d15081aafbd8f333a5787da9158ebdc3a27b73
