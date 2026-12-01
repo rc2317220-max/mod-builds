@@ -1,0 +1,130 @@
+name: HMI R43 - native integration and official APK ABI
+on:
+  push:
+    branches: [hmi/preview5-r43-native]
+    paths:
+      - 'hmi/preview5/**'
+      - '.github/workflows/hmi-preview5-native.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hmi-preview5-native
+  cancel-in-progress: false
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      SUNRISE_GAME_BUILD_ID: 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      HMI_SHA: 94f96112edec4695d0e6dca2258feb0f36eb13e5360bcfe5c1a3b1258c407c0d
+      APK_SHA: e33d1b3e07b1ad537eb6f18a97d15081aafbd8f333a5787da9158ebdc3a27b73
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: starling-client/starling
+          ref: 819c05ad2e1cce11b2aadedd7e29c3d68b178b86
+          path: sunrise
+          submodules: recursive
+          persist-credentials: false
+      - name: Verify exact inputs
+        shell: bash
+        run: |
+          set -euxo pipefail
+          mkdir -p evidence
+          test "$(git -C sunrise rev-parse HEAD)" = "$SUNRISE_GAME_BUILD_ID"
+          echo "$HMI_SHA  hmi/preview5/HMI-R43.smod" | sha256sum -c
+          test "$(git hash-object hmi/preview5/HMI-R43.smod)" = 144dd9f90875b894958c0c944f94c812fd9e83a4
+          unzip -tq hmi/preview5/HMI-R43.smod
+          sha256sum hmi/preview5/HMI-R43.smod > evidence/input.sha256
+          curl --fail --location --retry 4 --output "$RUNNER_TEMP/official.apk" https://github.com/starling-client/starling/releases/download/preview-2026.11.28.2/starling-preview-arm64-v8a.apk
+          echo "$APK_SHA  $RUNNER_TEMP/official.apk" | sha256sum -c
+          sha256sum "$RUNNER_TEMP/official.apk" >> evidence/input.sha256
+      - name: Set up pinned Rust and Android NDK
+        shell: bash
+        working-directory: sunrise
+        run: |
+          set -euxo pipefail
+          bash tools/ci/rustup_install.sh --profile minimal --component rust-src --target aarch64-linux-android
+          rustc -vV | tee "$GITHUB_WORKSPACE/evidence/rustc.txt"
+          cargo install cargo-ndk --version 3.5.4 --locked
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" --install "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          free -h
+          df -h
+          # Leave Android SDK intact. Add swap only on a volume with spare capacity.
+          where=/mnt
+          avail=$(df --output=avail -BG "$where" | tail -1 | tr -dc 0-9)
+          if [ "$avail" -ge 22 ]; then
+            sudo fallocate -l 12G "$where/hmi-build.swap"
+            sudo chmod 600 "$where/hmi-build.swap"
+            sudo mkswap "$where/hmi-build.swap"
+            sudo swapon "$where/hmi-build.swap"
+          fi
+          free -h | tee "$GITHUB_WORKSPACE/evidence/memory.txt"
+      - name: Stage official engine and verify all three catalogs
+        shell: bash
+        working-directory: sunrise
+        run: |
+          set -euxo pipefail
+          python3 tools/prebuilt_game.py stage "$RUNNER_TEMP/staging" --widen | tee "$GITHUB_WORKSPACE/evidence/stage.log"
+          staged="$(tail -1 "$GITHUB_WORKSPACE/evidence/stage.log")"
+          test -d "$staged"
+          (
+            cd "$staged"
+            sha256sum -c "$GITHUB_WORKSPACE/hmi/preview5/stage-index.sha256"
+            sha256sum functions.json internals.json loops.json > "$GITHUB_WORKSPACE/evidence/stage-index.sha256"
+          )
+          # Build the pinned host patch generator separately from the ARM64 graph.
+          cargo build --locked --release -p sunrise-native-build --bin sunrise-android-patch
+          test -x target/release/sunrise-android-patch
+          echo "SUNRISE_ANDROID_PATCH=$PWD/target/release/sunrise-android-patch" >> "$GITHUB_ENV"
+          echo "SUNRISE_UNSTAGED_SOURCE=$RUNNER_TEMP/staging/stage-in" >> "$GITHUB_ENV"
+          echo "SUNRISE_ANDROID_PATCH_HOME=$RUNNER_TEMP/hmi-patch-home" >> "$GITHUB_ENV"
+          rsync -a --delete --exclude .git --exclude target "$staged/" ./
+          python3 tools/android_native_sdk.py prepare | tee "$GITHUB_WORKSPACE/evidence/prepare.log"
+      - name: Integrated check and native library build
+        working-directory: sunrise
+        shell: bash
+        env:
+          RUSTFLAGS: '-C prefer-dynamic'
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/hmi/preview5/build_native.py" "$PWD" "$GITHUB_WORKSPACE/hmi/preview5/HMI-R43.smod" "$GITHUB_WORKSPACE/native-libs" "$GITHUB_WORKSPACE/evidence" 2>&1 | tee "$GITHUB_WORKSPACE/evidence/build.log"
+      - name: Verify the ELF and official APK import closure
+        shell: bash
+        run: |
+          set -euxo pipefail
+          python3 hmi/preview5/verify_native.py "$RUNNER_TEMP/official.apk" native-libs evidence/abi.json sunrise
+          cat evidence/abi.json
+      - name: Collect patch diagnostics
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p evidence
+          if test -f "$RUNNER_TEMP/hmi-patch-home/build.log"; then cp "$RUNNER_TEMP/hmi-patch-home/build.log" evidence/mixin-build.log; fi
+          if test -d sunrise/native-mods-build; then
+            find sunrise/native-mods-build -maxdepth 2 -name Cargo.toml -print > evidence/generated-crates.txt
+          fi
+          free -h > evidence/memory-final.txt
+          df -h > evidence/disk-final.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hmi-r43-native-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: hmi-r43-verified-arm64-native
+          path: native-libs/
+          if-no-files-found: error
+          retention-days: 30
