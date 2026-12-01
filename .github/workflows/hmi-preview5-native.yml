@@ -1,4 +1,4 @@
-name: HMI R43 - native integration and official APK ABI
+name: HMI R44 - native integration and official APK ABI
 on:
   push:
     branches: [hmi/preview5-r43-native]
@@ -41,7 +41,9 @@ jobs:
           echo "$HMI_SHA  hmi/preview5/HMI-R43.smod" | sha256sum -c
           test "$(git hash-object hmi/preview5/HMI-R43.smod)" = 144dd9f90875b894958c0c944f94c812fd9e83a4
           unzip -tq hmi/preview5/HMI-R43.smod
-          sha256sum hmi/preview5/HMI-R43.smod > evidence/input.sha256
+          python3 hmi/preview5/reconstruct_r44.py | tee evidence/source-identity.txt
+          unzip -tq hmi/preview5/HMI-R44.smod
+          sha256sum hmi/preview5/HMI-R43.smod hmi/preview5/HMI-R44.smod > evidence/input.sha256
           curl --fail --location --retry 4 --output "$RUNNER_TEMP/official.apk" https://github.com/starling-client/starling/releases/download/preview-2026.11.28.2/starling-preview-arm64-v8a.apk
           echo "$APK_SHA  $RUNNER_TEMP/official.apk" | sha256sum -c
           sha256sum "$RUNNER_TEMP/official.apk" >> evidence/input.sha256
@@ -96,10 +98,10 @@ jobs:
           RUSTFLAGS: '-C prefer-dynamic'
         run: |
           set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/hmi/preview5/build_native.py" "$PWD" "$GITHUB_WORKSPACE/hmi/preview5/HMI-R43.smod" "$GITHUB_WORKSPACE/native-libs" "$GITHUB_WORKSPACE/evidence" 2>&1 | tee "$GITHUB_WORKSPACE/evidence/build.log"
+          python3 "$GITHUB_WORKSPACE/hmi/preview5/build_native.py" "$PWD" "$GITHUB_WORKSPACE/hmi/preview5/HMI-R44.smod" "$GITHUB_WORKSPACE/native-libs" "$GITHUB_WORKSPACE/evidence" 2>&1 | tee "$GITHUB_WORKSPACE/evidence/build.log"
       - uses: actions/upload-artifact@v4
         with:
-          name: hmi-r43-arm64-built-unverified
+          name: hmi-r44-arm64-built-unverified
           path: native-libs/
           if-no-files-found: error
           retention-days: 7
@@ -123,14 +125,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: hmi-r43-native-evidence
+          name: hmi-r44-native-evidence
           path: evidence/
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: hmi-r43-verified-arm64-native
+          name: hmi-r44-verified-arm64-native
           path: native-libs/
           if-no-files-found: error
           retention-days: 30

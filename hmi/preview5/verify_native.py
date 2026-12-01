@@ -45,11 +45,11 @@ r=record[0]; library=out/r["file"]
 assert r["file"]=="libholdmyitems.so"
 assert sha(library)==r["sha256"]
 identity=r["identity"].split()
-assert len(identity)==7 and identity[:4]==["819c05ad2e1cce11b2aadedd7e29c3d68b178b86","holdmyitems","5.0.0-port.43","1.99.1"] and identity[5:]==["none","unwind"],identity
+assert len(identity)==7 and identity[:4]==["819c05ad2e1cce11b2aadedd7e29c3d68b178b86","holdmyitems","5.0.0-port.44","1.99.1"] and identity[5:]==["none","unwind"],identity
 # Match package_digest in the pinned official SDK: sort by archive entry NAME,
 # not by pathlib.Path (which compares path components). Verify the extracted
 # package against the original archive as well, including all names and bytes.
-source_package = Path(__file__).resolve().with_name("HMI-R43.smod")
+source_package = Path(__file__).resolve().with_name("HMI-R44.smod")
 root = out/"sunrise-native-mods/holdmyitems"
 digest = hashlib.sha256()
 with zipfile.ZipFile(source_package) as z:
@@ -64,7 +64,7 @@ with zipfile.ZipFile(source_package) as z:
         digest.update(len(data).to_bytes(8,"little"))
         digest.update(data)
 assert digest.hexdigest() == identity[4], (digest.hexdigest(), identity[4])
-assert digest.hexdigest() == "97f59cf064f784583a46b6abc57a332a2e7dbb8a4bd722ca8e9083687db7432f", "unexpected R43 source digest"
+assert digest.hexdigest() == "b4e593bc26db428b06308e1e517db2a4409d7ba02299c45bc01724f6688bed18", "unexpected R44 source digest"
 print("Source package identity and all extracted files verified.", flush=True)
 assert "AArch64" in run("-h",library)
 data={"apk_sha256":sha(apk),"library_sha256":sha(library),"identity":identity,"machine":"AArch64","needed":needed(library),"unresolved":[],"unavailable_libraries":[],"static_only":True}
